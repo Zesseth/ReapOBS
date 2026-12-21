@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: GPL-2.0-only
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# Fork PRs get read-only access; no secrets are exposed to them.
+permissions:
+  contents: read
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Lua 5.3
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y lua5.3
+
+      # Standalone Lua, no REAPER/OBS needed: the tests build their own
+      # sandbox with a mock REAPER API and stub obs-cmd/ffmpeg binaries.
+      # See TESTING.md.
+      - name: Bug regression tests
+        run: lua5.3 tests/test_bug_regressions.lua
+
+  static-checks:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Lua 5.3
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y lua5.3
+
+      - name: Lua syntax check (scripts and tests)
+        run: |
+          for f in scripts/*.lua tests/*.lua; do
+            luac5.3 -p "$f"
+          done
+
+      - name: Installer shell syntax check
+        run: bash -n install.sh
