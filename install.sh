@@ -29,6 +29,38 @@ OBS_CMD_URL="https://github.com/grigio/obs-cmd/releases/latest/download/obs-cmd-
 OBS_CMD_INSTALL_DIR="/usr/local/bin"
 TMP_DIR=""
 CONFIG_COPIED=false
+PACKAGE_MANAGER=""
+
+detect_package_manager() {
+  if command -v dnf &>/dev/null; then
+    PACKAGE_MANAGER="dnf"
+  elif command -v apt &>/dev/null; then
+    PACKAGE_MANAGER="apt"
+  elif command -v apt-get &>/dev/null; then
+    PACKAGE_MANAGER="apt-get"
+  fi
+}
+
+package_install_hint() {
+  case "$PACKAGE_MANAGER" in
+    dnf)
+      if [ "$1" = "ffmpeg" ]; then
+        printf 'Install it with: sudo dnf install ffmpeg (enable RPM Fusion if dnf cannot find the package).'
+      else
+        printf 'Install it with: sudo dnf install %s' "$1"
+      fi
+      ;;
+    apt)
+      printf 'Install it with: sudo apt install %s' "$1"
+      ;;
+    apt-get)
+      printf 'Install it with: sudo apt-get install %s' "$1"
+      ;;
+    *)
+      printf 'Install %s with your distribution package manager.' "$1"
+      ;;
+  esac
+}
 
 # ------------------------------------------------------------
 # Cleanup and signal handling
@@ -57,6 +89,7 @@ echo ""
 # ------------------------------------------------------------
 # Check prerequisites
 # ------------------------------------------------------------
+detect_package_manager
 info "Checking prerequisites..."
 
 # REAPER config directory
@@ -78,14 +111,14 @@ fi
 
 # curl
 if ! command -v curl &>/dev/null; then
-  error "curl is required but not installed. Install it with: sudo apt install curl"
+  error "curl is required but not installed. $(package_install_hint curl)"
   exit 1
 fi
 info "curl found."
 
 # tar
 if ! command -v tar &>/dev/null; then
-  error "tar is required but not installed. Install it with: sudo apt install tar"
+  error "tar is required but not installed. $(package_install_hint tar)"
   exit 1
 fi
 info "tar found."
@@ -93,7 +126,7 @@ info "tar found."
 # ffmpeg (optional, for auto-import feature)
 if ! command -v ffmpeg &>/dev/null; then
   warn "ffmpeg is not installed. It is required for the auto-import feature."
-  warn "Install it with: sudo apt install ffmpeg"
+  warn "$(package_install_hint ffmpeg)"
 else
   info "ffmpeg found: $(command -v ffmpeg)"
 fi

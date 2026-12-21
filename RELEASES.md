@@ -38,10 +38,9 @@ after `v1.0.0`", not "the second fix".
 
 ## Cutting a release
 
-1. Make sure `main` is up to date and the regression tests pass:
-   ```bash
-   lua5.3 tests/test_bug_regressions.lua
-   ```
+1. Make sure `main` is up to date and follow the distribution-specific
+   automated test commands in [TESTING.md](TESTING.md). Platform-specific
+   changes must be tested on Fedora and Debian/Ubuntu when available.
 2. Create an annotated tag on `main` and push it:
    ```bash
    git tag -a vX.Y.Z -m "Version vX.Y.Z: short summary"
@@ -51,7 +50,8 @@ after `v1.0.0`", not "the second fix".
    `gh release create vX.Y.Z --title "..." --notes "..."`):
    - **Fixed:** closed bug issues, e.g. `Fixed #10 — REC STOP marker position`
    - **Added:** new features and documentation
-   - Mention whether the release was live-tested with OBS + REAPER.
+   - Mention whether the release was live-tested with OBS + REAPER and list
+    the tested Linux distribution versions, including Fedora when applicable.
 
 ## Release history
 
