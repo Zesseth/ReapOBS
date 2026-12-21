@@ -1,28 +1,49 @@
 # Testing ReapOBS
 
-Short guide for testing this branch (`vibe/fix-stop-marker-and-encoding-72adcb`).
+Short guide for testing ReapOBS on Debian/Ubuntu and Fedora.
 
-## What this branch fixes
+## Supported distributions
 
-1. **REC STOP marker position** (issue #10): the stop marker now lands at the
-   real stop position instead of `0.0`. The play position is captured *before*
-   the transport stop command is issued.
+Debian/Ubuntu and Fedora are supported. For changes affecting installation or
+platform behavior, run the automated tests on both distributions when available.
+Live-test with REAPER and OBS on Fedora as well as Debian before releasing
+platform-specific changes, and record the distribution versions and results in
+the PR or release notes.
+
+## Regression coverage
+
+1. **REC STOP marker position** (issue #10): the stop marker lands at the real
+   stop position instead of `0.0`. The play position is captured *before* the
+   transport stop command is issued.
 2. **Corrupted UTF-8 characters** (issue #11): raw control bytes in scripts,
    README and install.sh were replaced with the intended characters
    (`→`, `–`, box-drawing).
 
 ## 1. Automated tests (no REAPER/OBS needed)
 
-Requires standalone Lua 5.3/5.4 (`sudo apt install lua5.3`):
+Install standalone Lua 5.3/5.4 and run the Lua and installer tests from the
+repository root.
+
+### Debian/Ubuntu
 
 ```bash
-cd /mnt/data/Repos/ReapOBS
+sudo apt install lua5.3
 lua5.3 tests/test_bug_regressions.lua
+bash tests/test_installer.sh
 ```
 
-All 5 tests must print `PASS`. The tests use a mock REAPER API and stub
-`obs-cmd`/`ffmpeg` binaries in a sandbox — they never touch your real
-REAPER project or OBS.
+### Fedora
+
+```bash
+sudo dnf install lua
+lua tests/test_bug_regressions.lua
+bash tests/test_installer.sh
+```
+
+All 5 Lua tests and all installer checks must print `PASS`. The Lua tests use
+a mock REAPER API and stub `obs-cmd`/`ffmpeg` binaries in a sandbox — they never
+touch your real REAPER project or OBS. The installer test uses a temporary
+HOME and mocked package-manager commands.
 
 ## 2. Update the installed scripts
 
@@ -76,7 +97,7 @@ obs-cmd --websocket obsws://localhost:4455 info
    reference.
 4. Press `Shift+R` again. Both stop. Verify:
    - `REC STOP` marker is at the position where the transport stopped
-     (not at 0.0) — this is the branch's main fix.
+     (not at 0.0) — this is the stop-marker regression check.
    - OBS really stopped recording (no lingering "REC" in OBS).
    - The new MP4 appears in `OBS_OUTPUT_DIR`.
    - With auto-import enabled, a `Videos` folder track with a child track
@@ -96,6 +117,16 @@ obs-cmd --websocket obsws://localhost:4455 info
 - **Debug**: set `DEBUG = true` in `reapobs_config.lua` to log every
   obs-cmd call and auto-import step to the REAPER console
   (View → Console).
+
+## 6. Distribution checklist
+
+- [ ] Debian/Ubuntu: Lua and installer tests pass.
+- [ ] Fedora: Lua and installer tests pass.
+- [ ] Live start/stop/auto-import test passes on each distribution used for
+  the release, including Fedora for platform-specific changes. On Fedora, also
+  verify the conversion fallback with the full ffmpeg build, not only the
+  limited `ffmpeg-free` package.
+- [ ] PR and release notes record distribution versions and live-test results.
 
 ## Rollback
 
