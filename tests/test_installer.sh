@@ -66,4 +66,5 @@ check_dnf_installer_smoke() {
 
 check_missing_curl_hint dnf 'sudo dnf install curl'
 check_missing_curl_hint apt 'sudo apt install curl'
+check_missing_curl_hint apt-get 'sudo apt-get install curl'
 check_dnf_installer_smoke

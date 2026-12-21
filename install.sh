@@ -37,7 +37,7 @@ detect_package_manager() {
   elif command -v apt &>/dev/null; then
     PACKAGE_MANAGER="apt"
   elif command -v apt-get &>/dev/null; then
-    PACKAGE_MANAGER="apt"
+    PACKAGE_MANAGER="apt-get"
   fi
 }
 
@@ -52,6 +52,9 @@ package_install_hint() {
       ;;
     apt)
       printf 'Install it with: sudo apt install %s' "$1"
+      ;;
+    apt-get)
+      printf 'Install it with: sudo apt-get install %s' "$1"
       ;;
     *)
       printf 'Install %s with your distribution package manager.' "$1"
