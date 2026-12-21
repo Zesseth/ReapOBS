@@ -6,8 +6,10 @@ rules live in `~/.vibe/AGENTS.md`.
 ## Project purpose
 
 REAPER and OBS Studio integration on Linux (PipeWire/JACK audio stack).
-The host machine is a Debian audio-production workstation; audio
-determinism is the top priority.
+The host machine is a Fedora audio-production workstation; Debian/Ubuntu
+remains supported. Audio determinism is the top priority. Run automated
+tests on Fedora and Debian for platform-specific changes, and record the
+distributions used for live testing in release notes.
 
 ## Central AI memory
 

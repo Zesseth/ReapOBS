@@ -47,7 +47,7 @@ However, leafac's OBS scripts have a critical compatibility problem: they use hi
 ReapOBS was created as a lightweight, focused alternative that:
 - Uses **obs-cmd** by grigio (Rust binary, zero dependencies) which supports obs-websocket v5 natively
 - Works with current OBS Studio versions out of the box
-- Is Linux-only (Debian) by design
+- Is Linux-only by design, with Debian/Ubuntu and Fedora support
 - Is a standalone project rather than part of a larger monorepo
 - Has no Node.js or other runtime dependencies
 
@@ -84,7 +84,7 @@ REAPER (Lua ReaScript)
 | OBS Studio | v28.0+ | obs-websocket v5 is built in |
 | obs-cmd | latest | Installed by `install.sh` or manually |
 | ffmpeg | latest | Required for robust auto-import fallback/conversion |
-| Linux | Debian/Ubuntu | Tested on Debian with PipeWire audio |
+| Linux | Debian/Ubuntu, Fedora | See `TESTING.md` for distribution-specific test checks |
 | curl | any | Required for obs-cmd download |
 
 ---
@@ -105,6 +105,14 @@ The installer will:
 2. Offer to download and install obs-cmd if it is not found
 3. Copy the Lua scripts to `~/.config/REAPER/Scripts/ReapOBS/`
 4. Print step-by-step instructions for loading the scripts in REAPER
+
+On Fedora, the installer uses `dnf` for prerequisite hints; on Debian/Ubuntu it uses `apt`. Install the basic prerequisites with `sudo dnf install curl tar` on Fedora or `sudo apt install curl tar` on Debian/Ubuntu.
+
+Fedora's full `ffmpeg` build is normally provided by [RPM Fusion](https://rpmfusion.org/). Enable RPM Fusion, then install it with `sudo dnf install ffmpeg`. If Fedora's limited `ffmpeg-free` package is already installed, replace it with the full build used by the conversion fallback:
+
+```bash
+sudo dnf swap ffmpeg-free ffmpeg --allowerasing
+```
 
 ### Method 2: Manual
 
@@ -346,7 +354,7 @@ For multi-machine setups where OBS runs on a different computer:
 
 ## Audio Stack Notes
 
-On modern Debian and Ubuntu systems, **PipeWire** replaces both PulseAudio and JACK as the primary audio server. REAPER and OBS can both use PipeWire simultaneously:
+On modern Debian, Ubuntu, and Fedora systems, **PipeWire** replaces both PulseAudio and JACK as the primary audio server. REAPER and OBS can both use PipeWire simultaneously:
 
 - **REAPER** works with ALSA, JACK, or PipeWire (via the `pipewire-jack` compatibility layer)
 - **OBS Studio** works with PulseAudio and PipeWire natively
@@ -399,6 +407,7 @@ Also remove the actions from REAPER's Action List:
 Contributions are welcome! Please open an issue or pull request on GitHub.
 
 - **This project is Linux-only by design.** Please do not add Windows or macOS code, paths, or compatibility layers.
+- For platform-specific changes, follow the Debian/Ubuntu and Fedora checklist in [TESTING.md](TESTING.md).
 - Bug reports and feature requests: [GitHub Issues](https://github.com/Zesseth/ReapOBS/issues)
 - For code changes, please follow the existing Lua style (2-space indentation, descriptive variable names, error handling with `pcall`)
 - All user-configurable options should have comprehensive validation with clear error messages
