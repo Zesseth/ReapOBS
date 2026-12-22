@@ -26,12 +26,15 @@ end
 --   seconds    - countdown duration in seconds (0 = skip)
 --   font_size  - font size of the countdown number
 --   auto_close - seconds to show REC after recording starts
---   on_start   - called when the countdown reaches zero
+--   on_start   - called when the countdown reaches zero; must return
+--                false if recording did not start (any other return
+--                value, including nil, is treated as success)
 --   log        - optional log function
 --   reaper     - optional REAPER API override (tests)
 --   gfx        - optional gfx API override (tests)
 -- Returns true if recording was started immediately (seconds <= 0),
--- false otherwise (countdown is running via defer).
+-- false otherwise (countdown is running via defer, or the start was
+-- declined).
 -- ------------------------------------------------------------
 function Countdown.run(opts)
   local r = opts.reaper or reaper
@@ -40,8 +43,8 @@ function Countdown.run(opts)
 
   -- No countdown requested: start immediately, current behavior
   if not opts.seconds or opts.seconds <= 0 then
-    opts.on_start()
-    return true
+    local ok = opts.on_start()
+    return ok ~= false
   end
 
   local total = opts.seconds
@@ -50,7 +53,8 @@ function Countdown.run(opts)
   local rec_start_time = nil
 
   g.init("ReapOBS", 400, 300, 0)
-  g.setfont(1, opts.font_size or 120, "Arial")
+  -- gfx.setfont(index, fontface, size, flags) — face before size
+  g.setfont(1, "Arial", opts.font_size or 120)
 
   local function loop()
     local char = g.getchar()
@@ -69,10 +73,19 @@ function Countdown.run(opts)
     if not started then
       local remaining = math.ceil(total - elapsed)
       if remaining <= 0 then
-        started = true
-        rec_start_time = now
         log("Countdown finished – starting recording.")
-        opts.on_start()
+        -- Enter the REC state only if recording actually started (review, PR #13)
+        local ok = opts.on_start()
+        if ok == false then
+          log("Recording did not start – closing the countdown window.")
+          g.quit()
+          return
+        end
+        started = true
+        -- Sample the clock AFTER the callback: on_start may block on
+        -- obs-cmd, and the REC display must last auto_close seconds
+        -- from the moment recording actually started.
+        rec_start_time = r.time_precise()
       else
         draw_centered(g, tostring(remaining), 1, 1, 1)
       end
@@ -80,12 +93,14 @@ function Countdown.run(opts)
 
     if started then
       draw_centered(g, "\u{25CF} REC", 1, 0, 0)
-      if opts.auto_close and (now - rec_start_time) >= opts.auto_close then
+      if opts.auto_close and (r.time_precise() - rec_start_time) >= opts.auto_close then
         g.quit()
         return
       end
     end
 
+    -- Present the drawn frame; deferring alone does not update the display.
+    g.update()
     r.defer(loop)
   end
 

@@ -196,7 +196,18 @@ function MockReaper:gfx_api()
     init = function(title, w, h, flags)
       mock.gfx_state = {title = title, w = w, h = h, open = true, quit = false}
     end,
-    setfont = function(idx, size, face) mock.gfx_font_size = size end,
+    setfont = function(idx, face, size)
+      -- Mirror the real signature gfx.setfont(index, fontface, size, flags)
+      -- and validate types so a reversed production call fails the tests.
+      assert(type(idx) == "number", "gfx.setfont: index must be a number")
+      assert(type(face) == "string", "gfx.setfont: fontface must be a string")
+      assert(type(size) == "number", "gfx.setfont: size must be a number")
+      mock.gfx_font_face = face
+      mock.gfx_font_size = size
+    end,
+    update = function()
+      mock.gfx_updates = (mock.gfx_updates or 0) + 1
+    end,
     set = function(r, g, b) mock.gfx_color = {r, g, b} end,
     measurestr = function(text) return #tostring(text) * 10, 50 end,
     drawstr = function(text)

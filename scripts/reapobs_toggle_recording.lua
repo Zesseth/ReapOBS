@@ -98,7 +98,7 @@ local function start_recording()
     font_size = config.COUNTDOWN_FONT_SIZE,
     auto_close = config.COUNTDOWN_AUTO_CLOSE,
     log = log,
-    on_start = function() do_start_recording() end,
+    on_start = function() return do_start_recording() end,
   }
 end
 
@@ -107,6 +107,16 @@ end
 -- (called when the countdown reaches zero)
 -- ------------------------------------------------------------
 do_start_recording = function()
+  -- Recheck the recording state: the guard in start_recording() ran before
+  -- the deferred countdown and may be stale. Issuing the record command while
+  -- REAPER is already recording would toggle recording OFF (review, PR #13).
+  if is_reaper_recording() then
+    log("WARNING: REAPER is already recording (started during the countdown?) – aborting synchronized start.")
+    -- The toolbar must reflect the actual state: recording IS active.
+    update_toggle_state(1)
+    return false
+  end
+
   local obs_ok, obs_out = obs_cmd("recording start")
   if not obs_ok then
     if obs_out:lower():find("already") then
@@ -118,7 +128,7 @@ do_start_recording = function()
         "ReapOBS: OBS Start Failed",
         0
       )
-      return
+      return false
     else
       log("WARNING: Failed to start OBS recording but REQUIRE_OBS is false – starting REAPER anyway.")
     end
@@ -133,6 +143,7 @@ do_start_recording = function()
 
   update_toggle_state(1)
   log("ReapOBS: Recording started successfully.")
+  return true
 end
 
 -- ------------------------------------------------------------

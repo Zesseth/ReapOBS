@@ -290,6 +290,125 @@ local function test_countdown_esc_aborts()
   assert(mock.gfx_quit, "countdown window must close on ESC")
 end
 
+-- ------------------------------------------------------------
+-- PR #13 review: gfx.setfont argument order (index, fontface, size)
+-- ------------------------------------------------------------
+local function test_countdown_setfont_signature()
+  local base = make_countdown_sandbox_5()
+  local mock = MockReaper.new{resource_path = base}
+  gfx = mock:gfx_api()
+  load_script(base, mock, "reapobs_start_recording.lua")
+  assert(mock.gfx_state and mock.gfx_state.open, "countdown window should open")
+  assert(mock.gfx_font_face == "Arial",
+    "setfont must receive the font face as 2nd arg, got: " .. tostring(mock.gfx_font_face))
+  assert(type(mock.gfx_font_size) == "number" and mock.gfx_font_size >= 8,
+    "setfont must receive a numeric size as 3rd arg, got: " .. tostring(mock.gfx_font_size))
+end
+
+-- ------------------------------------------------------------
+-- PR #13 review: gfx.update() must present each drawn frame
+-- ------------------------------------------------------------
+local function test_countdown_presents_frames()
+  local base = make_countdown_sandbox_5()
+  local mock = MockReaper.new{resource_path = base}
+  gfx = mock:gfx_api()
+  load_script(base, mock, "reapobs_start_recording.lua")
+  mock:run_deferred(3)
+  assert((mock.gfx_updates or 0) > 0, "gfx.update() must be called to present drawn frames")
+end
+
+-- ------------------------------------------------------------
+-- PR #13 review: REC only when recording actually started
+-- ------------------------------------------------------------
+local function test_rec_only_on_success()
+  local mock = MockReaper.new{}
+  local Countdown = dofile(script_dir .. "reapobs_countdown.lua")
+  Countdown.run{
+    seconds = 1,
+    auto_close = 2,
+    reaper = mock:api(),
+    gfx = mock:gfx_api(),
+    on_start = function() return false end,  -- recording failed to start
+  }
+  mock:advance(2)
+  mock:run_deferred(10)
+  assert(mock.gfx_quit, "window must close when the start fails")
+  for _, s in ipairs(mock.gfx_drawn) do
+    assert(not s:find("REC"), "REC must not be drawn when recording did not start")
+  end
+end
+
+-- ------------------------------------------------------------
+-- PR #13 review: REC display duration starts after on_start returns
+-- ------------------------------------------------------------
+local function test_rec_timer_starts_after_callback()
+  local mock = MockReaper.new{}
+  local Countdown = dofile(script_dir .. "reapobs_countdown.lua")
+  Countdown.run{
+    seconds = 1,
+    auto_close = 2,
+    reaper = mock:api(),
+    gfx = mock:gfx_api(),
+    on_start = function()
+      mock:advance(5)  -- simulate a slow obs-cmd start (5 s)
+      return true
+    end,
+  }
+  -- Countdown reaches zero on the next deferred iteration
+  mock:advance(1)
+  mock:run_deferred(1)
+  -- The 5 s callback time must NOT count against the 2 s auto_close
+  mock:advance(1)
+  mock:run_deferred(3)
+  assert(not mock.gfx_quit, "REC must still be visible 1 s after a slow start (auto_close=2)")
+  mock:advance(2)
+  mock:run_deferred(3)
+  assert(mock.gfx_quit, "REC window must close auto_close seconds after the actual start")
+end
+
+-- ------------------------------------------------------------
+-- PR #13 review: stale recording-state guard when the countdown ends
+-- ------------------------------------------------------------
+local function test_stale_state_recheck_on_countdown_end()
+  local base = make_countdown_sandbox_5()
+  local mock = MockReaper.new{resource_path = base}
+  gfx = mock:gfx_api()
+  load_script(base, mock, "reapobs_start_recording.lua")
+  assert(mock.playstate ~= 5, "countdown pending, not recording yet")
+  -- User starts recording via REAPER's own controls during the countdown
+  mock.playstate = 5
+  mock:advance(6)
+  mock:run_deferred(20)
+  local issued_record = false
+  for _, cmd in ipairs(mock.commands) do
+    if cmd == 1013 then issued_record = true end
+  end
+  assert(not issued_record,
+    "record command must not be issued when REAPER is already recording (would toggle it OFF)")
+  assert(mock.gfx_quit, "countdown window must close when the start is aborted")
+end
+
+-- ------------------------------------------------------------
+-- PR #13 review: toggle recheck syncs the toolbar on abort
+-- ------------------------------------------------------------
+local function test_toggle_recheck_syncs_toolbar()
+  local base = make_countdown_sandbox_5()
+  local mock = MockReaper.new{resource_path = base}
+  gfx = mock:gfx_api()
+  load_script(base, mock, "reapobs_toggle_recording.lua")
+  assert(mock.toggle_state == 0, "toggle starts inactive")
+  -- Recording starts elsewhere while this toggle's countdown is pending
+  mock.playstate = 5
+  mock:advance(6)
+  mock:run_deferred(20)
+  local issued_record = false
+  for _, cmd in ipairs(mock.commands) do
+    if cmd == 1013 then issued_record = true end
+  end
+  assert(not issued_record, "toggle must not issue the record command when already recording")
+  assert(mock.toggle_state == 1, "toolbar must sync to the actual recording state")
+end
+
 print("============================================================")
 print("ReapOBS bug regression tests")
 print("============================================================")
@@ -301,6 +420,12 @@ run_test("Start guard: OBS required, no recording on failure", test_start_guard_
 run_test("Issue #3: COUNTDOWN_SECONDS = 0 starts immediately", test_countdown_zero_starts_immediately)
 run_test("Issue #3: countdown starts recording after delay, shows REC, auto-closes", test_countdown_starts_after_delay)
 run_test("Issue #3: ESC aborts countdown without recording", test_countdown_esc_aborts)
+run_test("PR #13: setfont argument order (index, fontface, size)", test_countdown_setfont_signature)
+run_test("PR #13: gfx.update() presents each drawn frame", test_countdown_presents_frames)
+run_test("PR #13: REC only when recording actually started", test_rec_only_on_success)
+run_test("PR #13: REC timer starts after the start callback", test_rec_timer_starts_after_callback)
+run_test("PR #13: stale recording-state recheck when countdown ends", test_stale_state_recheck_on_countdown_end)
+run_test("PR #13: toggle recheck syncs toolbar on abort", test_toggle_recheck_syncs_toolbar)
 
 print("------------------------------------------------------------")
 print(string.format("Total: %d  Passed: %d  Failed: %d", passed + failed, passed, failed))
