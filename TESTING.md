@@ -28,7 +28,7 @@ repository root.
 
 ```bash
 sudo apt install lua5.3
-lua5.3 tests/test_bug_regressions.lua
+./run_tests.sh
 bash tests/test_installer.sh
 ```
 
@@ -36,11 +36,21 @@ bash tests/test_installer.sh
 
 ```bash
 sudo dnf install lua
-lua tests/test_bug_regressions.lua
+./run_tests.sh
 bash tests/test_installer.sh
 ```
 
-All 5 Lua tests and all installer checks must print `PASS`. The Lua tests use
+`run_tests.sh` finds a suitable Lua interpreter (`lua5.3`, `lua5.4` or `lua`),
+runs a syntax check (`luac -p`) on every script and test file, and then runs
+the full Lua regression suite. It can be invoked from any directory. The same
+suite can be run directly:
+
+```bash
+lua5.3 tests/test_bug_regressions.lua   # Debian/Ubuntu
+lua tests/test_bug_regressions.lua      # Fedora
+```
+
+All 8 Lua tests and all installer checks must print `PASS`. The Lua tests use
 a mock REAPER API and stub `obs-cmd`/`ffmpeg` binaries in a sandbox — they never
 touch your real REAPER project or OBS. The installer test uses a temporary
 HOME and mocked package-manager commands.
