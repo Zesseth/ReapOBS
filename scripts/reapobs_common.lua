@@ -60,7 +60,7 @@ local function obs_cmd(command)
   end
 
   local output = file:read("*a")
-  -- In Lua 5.3 (REAPER's Lua), file:close() returns: ok, "exit", exitcode
+  -- In Lua 5.3/5.4 (REAPER 6/7+), file:close() returns: ok, "exit", exitcode
   local ok, _, exitcode = file:close()
   local success = (ok == true) and (exitcode == 0)
 
