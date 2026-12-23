@@ -21,14 +21,17 @@ the PR or release notes.
 
 ## 1. Automated tests (no REAPER/OBS needed)
 
-Install standalone Lua 5.3/5.4 and run the Lua and installer tests from the
-repository root.
+Run the Lua and installer tests from the repository root. CI covers Lua 5.3
+and 5.4 because REAPER 6 embeds Lua 5.3 and REAPER 7+ embeds Lua 5.4. A newer
+standalone Lua is an additional compatibility check, not a substitute for the
+version embedded in REAPER.
 
 ### Debian/Ubuntu
 
 ```bash
-sudo apt install lua5.3
+sudo apt install lua5.3 lua5.4
 lua5.3 tests/test_bug_regressions.lua
+lua5.4 tests/test_bug_regressions.lua
 bash tests/test_installer.sh
 ```
 
@@ -36,14 +39,19 @@ bash tests/test_installer.sh
 
 ```bash
 sudo dnf install lua
+lua --version
 lua tests/test_bug_regressions.lua
 bash tests/test_installer.sh
 ```
 
-All 5 Lua tests and all installer checks must print `PASS`. The Lua tests use
-a mock REAPER API and stub `obs-cmd`/`ffmpeg` binaries in a sandbox — they never
-touch your real REAPER project or OBS. The installer test uses a temporary
-HOME and mocked package-manager commands.
+Fedora 45 currently provides standalone Lua 5.5.1 as `lua`. This usefully tests
+newer-Lua compatibility, but REAPER 7 live testing still exercises its embedded
+Lua 5.4.
+
+All 5 Lua tests and all installer checks must print `PASS` on each installed
+Lua version. The Lua tests use a mock REAPER API and stub `obs-cmd`/`ffmpeg`
+binaries in a sandbox — they never touch your real REAPER project or OBS. The
+installer test uses a temporary HOME and mocked package-manager commands.
 
 ## 2. Update the installed scripts
 

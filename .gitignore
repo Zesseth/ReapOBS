@@ -1,6 +1,5 @@
-# Claude Code
-.claude/
-CLAUDE.md
+# Local AI coding agent settings
+.vibe/
 
 # Editor swap files
 *.swp

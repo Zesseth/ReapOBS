@@ -80,12 +80,14 @@ REAPER (Lua ReaScript)
 
 | Component | Minimum Version | Notes |
 |-----------|----------------|-------|
-| REAPER | v6.0+ | Linux native build |
+| REAPER | v6.0+ | Linux native build; v6 uses Lua 5.3 and v7+ uses Lua 5.4 |
 | OBS Studio | v28.0+ | obs-websocket v5 is built in |
 | obs-cmd | latest | Installed by `install.sh` or manually |
 | ffmpeg | latest | Required for robust auto-import fallback/conversion |
 | Linux | Debian/Ubuntu, Fedora | See `TESTING.md` for distribution-specific test checks |
 | curl | any | Required for obs-cmd download |
+
+**Version check (2026-12-23):** current stable references are [REAPER 7.86](https://www.reaper.fm/latestversion/), [OBS Studio 33.0.3](https://github.com/obsproject/obs-studio/releases/tag/33.0.3), [obs-cmd 1.0.4](https://github.com/grigio/obs-cmd/releases/tag/v1.0.4), [FFmpeg 9.1](https://ffmpeg.org/index.html), and [standalone Lua 5.5.1](https://www.lua.org/versions.html). These do not raise the minimum requirements above. REAPER 7+ still embeds Lua 5.4, so CI tests both Lua 5.3 and 5.4 rather than only the newest standalone Lua. The obs-cmd 1.0.4 Linux archive, its SHA-256 checksum, and the existing `info`/`recording` commands were verified against the installer download URL.
 
 ---
 
