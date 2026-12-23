@@ -257,7 +257,8 @@ done
 
 if [ "$CONFIG_COPIED" = true ]; then
   CONFIG_FILE="$REAPER_SCRIPTS_DIR/reapobs_config.lua"
-  sed -i -E 's/^[[:space:]]*AUTO_IMPORT_VIDEO[[:space:]]*=.*/AUTO_IMPORT_VIDEO = true/' "$CONFIG_FILE"
+  # Match only the top-level assignment, not the indented return-table entry.
+  sed -i -E 's/^AUTO_IMPORT_VIDEO[[:space:]]*=.*/AUTO_IMPORT_VIDEO = true/' "$CONFIG_FILE"
   info "Set AUTO_IMPORT_VIDEO default to true in $CONFIG_FILE"
 fi
 

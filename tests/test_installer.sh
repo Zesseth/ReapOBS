@@ -61,6 +61,12 @@ check_dnf_installer_smoke() {
     printf 'FAIL: dnf installer smoke test did not install scripts and icon\n' >&2
     return 1
   fi
+  local config_file="$case_dir/home/.config/REAPER/Scripts/ReapOBS/reapobs_config.lua"
+  if ! grep -q '^AUTO_IMPORT_VIDEO = true$' "$config_file" ||
+     ! grep -q '^  AUTO_IMPORT_VIDEO = AUTO_IMPORT_VIDEO,$' "$config_file"; then
+    printf 'FAIL: installer corrupted AUTO_IMPORT_VIDEO config entries\n' >&2
+    return 1
+  fi
   printf 'PASS: dnf installer smoke test\n'
 }
 
