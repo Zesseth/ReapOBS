@@ -29,6 +29,11 @@ function MockReaper.new(opts)
   self.gfx_drawn = {}
   self.gfx_keys = {}
   self.gfx_quit = false
+  self.ext_state = {}       -- { [section] = { [key] = value } }
+  self.script_ids = {}      -- { [path] = cmd_id }
+  self.script_paths = {}    -- { [cmd_id] = path }
+  self._next_script_id = 40000
+  self.script_runner = nil  -- optional fn(path): run a launched ReaScript
   return self
 end
 
@@ -151,7 +156,47 @@ function MockReaper:api()
       elseif cmd == 1016 then
         mock.playstate = 1
         mock.playpos = 0
+      else
+        -- ReaScript action launched by command ID (e.g. the countdown
+        -- helper): run it through the test-registered runner, like
+        -- REAPER runs the script's main chunk synchronously.
+        local path = mock.script_paths[cmd]
+        if path and mock.script_runner then
+          mock.script_runner(path)
+        end
       end
+    end,
+    AddRemoveReaScript = function(add, section, path, commit)
+      -- Mirror REAPER: the command ID is derived from the script path,
+      -- so re-adding the same path returns the same ID (no duplicates).
+      if add then
+        if not mock.script_ids[path] then
+          mock._next_script_id = mock._next_script_id + 1
+          mock.script_ids[path] = mock._next_script_id
+          mock.script_paths[mock._next_script_id] = path
+        end
+        return mock.script_ids[path]
+      end
+      local id = mock.script_ids[path]
+      if id then
+        mock.script_ids[path] = nil
+        mock.script_paths[id] = nil
+        return 1
+      end
+      return 0
+    end,
+    SetExtState = function(section, key, value, persist)
+      local s = mock.ext_state[section]
+      if not s then
+        s = {}
+        mock.ext_state[section] = s
+      end
+      s[key] = value
+      return true
+    end,
+    GetExtState = function(section, key)
+      local s = mock.ext_state[section]
+      return (s and s[key]) or ""
     end,
     SetToggleCommandState = function(section, cmd, state)
       mock.toggle_state = state
@@ -194,6 +239,7 @@ function MockReaper:gfx_api()
   local mock = self
   return {
     init = function(title, w, h, flags)
+      mock.gfx_init_count = (mock.gfx_init_count or 0) + 1
       mock.gfx_state = {title = title, w = w, h = h, open = true, quit = false}
     end,
     setfont = function(idx, face, size)

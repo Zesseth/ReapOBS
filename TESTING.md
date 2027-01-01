@@ -48,7 +48,7 @@ Fedora 45 currently provides standalone Lua 5.5.1 as `lua`. This usefully tests
 newer-Lua compatibility, but REAPER 7 live testing still exercises its embedded
 Lua 5.4.
 
-All 5 Lua tests and all installer checks must print `PASS` on each installed
+All 18 Lua tests and all installer checks must print `PASS` on each installed
 Lua version. The Lua tests use a mock REAPER API and stub `obs-cmd`/`ffmpeg`
 binaries in a sandbox — they never touch your real REAPER project or OBS. The
 installer test uses a temporary HOME and mocked package-manager commands.

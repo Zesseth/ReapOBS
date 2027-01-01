@@ -34,7 +34,7 @@ ReapOBS synchronizes audio recording in REAPER DAW with video recording in OBS S
 
 Without ReapOBS, starting and stopping two separate applications manually is error-prone. A slightly delayed start or stop creates an audio/video offset that must be corrected in post-production — or worse, causes you to miss the beginning of a take. ReapOBS eliminates this by coordinating both applications from a single REAPER action.
 
-The integration uses three independent Lua ReaScripts: one to start, one to stop, and one toggle script that is recommended for everyday use. Each script checks the current recording state, starts or stops the relevant application, and optionally drops a project marker in REAPER's timeline for reference during editing.
+The integration uses three user-facing Lua ReaScripts: one to start, one to stop, and one toggle script that is recommended for everyday use. Each script checks the current recording state, starts or stops the relevant application, and optionally drops a project marker in REAPER's timeline for reference during editing. When a countdown is configured, an internal helper action (`reapobs_countdown_action.lua`) owns the countdown window and the actual start; the start/toggle scripts register and launch it automatically, so no manual setup is needed for it.
 
 ---
 
@@ -185,6 +185,8 @@ Configuration is now centralized in `reapobs_config.lua`. Open this file in a te
 
 The countdown window opens after all checks (obs-cmd, output directory, OBS connection) have passed, so failures are reported before the countdown begins. Press `ESC` during the countdown to abort without starting recording.
 
+The countdown window is owned by an internal helper action (`reapobs_countdown_action.lua`) that the start/toggle scripts register in the action list and launch automatically on first use — do not assign a keyboard shortcut to it. Because the entry scripts exit immediately after launching the helper, their shortcuts stay responsive while the window is open: pressing the toggle shortcut again during the countdown cancels the pending start, and pressing it while the REC indicator is shown stops the recording.
+
 ### Auto-Import Configuration Options
 
 | Variable | Default | Description |
@@ -220,13 +222,15 @@ VIDEO_EXTENSIONS = {".mp4"}
 
 ## Usage
 
-Four scripts are provided. Load all scripts in REAPER's Action List (see [Installation](#installation)) and assign shortcuts as desired.
+Three user-facing scripts are provided, plus the internal countdown helper action mentioned above. Load the user-facing scripts in REAPER's Action List (see [Installation](#installation)) and assign shortcuts as desired.
 
 ### 1. Toggle Recording – `reapobs_toggle_recording.lua` *(recommended)*
 
 Checks whether REAPER is currently recording:
-- **Not recording** → starts both REAPER and OBS
+- **Not recording** → starts both REAPER and OBS (after the configured countdown, if any)
 - **Recording** → stops both REAPER and OBS
+- **Countdown pending** (window open, not recording yet) → cancels the pending start
+- **REC indicator shown** (recording just started) → stops the recording and closes the window
 
 This is the script to assign to a keyboard shortcut. **Recommended shortcut: `Shift+R`**
 

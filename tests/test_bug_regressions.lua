@@ -73,6 +73,17 @@ local function load_script(base, mock, name)
   chunk()
 end
 
+-- Mock with the ReaScript launch path enabled: actions launched via
+-- Main_OnCommand (e.g. the countdown helper action) run synchronously,
+-- like REAPER runs a script's main chunk.
+local function make_mock(base)
+  local mock = MockReaper.new{resource_path = base}
+  mock.script_runner = function(path)
+    load_script(base, mock, path:match("([^/]+)$"))
+  end
+  return mock
+end
+
 -- ------------------------------------------------------------
 -- Issue #10: REC STOP marker must land at the real stop position
 -- ------------------------------------------------------------
@@ -82,7 +93,7 @@ local function test_stop_marker_position()
   make_stub_bin(base .. "/bin", "ffmpeg",
     "#!/bin/sh\nfor a in \"$@\"; do case \"$a\" in /tmp/*) echo stub > \"$a\";; esac; done\nexit 0\n")
 
-  local mock = MockReaper.new{resource_path = base}
+  local mock = make_mock(base)
   -- Simulate: recording in progress, playhead at 42.0
   mock.playstate = 5
   mock.playpos = 42.0
@@ -111,6 +122,7 @@ local function test_no_control_chars()
     "scripts/reapobs_stop_recording.lua",
     "scripts/reapobs_toggle_recording.lua",
     "scripts/reapobs_countdown.lua",
+    "scripts/reapobs_countdown_action.lua",
     "install.sh",
     "README.md",
   }
@@ -149,7 +161,7 @@ local function test_full_chain_smoke()
   os.execute("touch -d '2 minutes ago' '" .. video .. "'")
 
   -- START: not recording initially
-  local mock = MockReaper.new{resource_path = base}
+  local mock = make_mock(base)
   mock.editcur = 30.0
   load_script(base, mock, "reapobs_toggle_recording.lua")
   assert(mock.playstate == 5, "REAPER should be recording after start")
@@ -185,7 +197,7 @@ local function test_toggle_state_tracking()
 
   make_stub_bin(base .. "/bin", "ffmpeg", "#!/bin/sh\nexit 0\n")
 
-  local mock = MockReaper.new{resource_path = base}
+  local mock = make_mock(base)
   load_script(base, mock, "reapobs_toggle_recording.lua")
   assert(mock.toggle_state == 1, "toggle state should be 1 while recording")
 
@@ -203,7 +215,7 @@ local function test_start_guard_obs_required()
   make_stub_bin(base .. "/bin", "obs-cmd", "#!/bin/sh\necho 'WebSocket connection failed' >&2\nexit 1\n")
   make_stub_bin(base .. "/bin", "ffmpeg", "#!/bin/sh\nexit 0\n")
 
-  local mock = MockReaper.new{resource_path = base}
+  local mock = make_mock(base)
   load_script(base, mock, "reapobs_toggle_recording.lua")
   assert(mock.playstate ~= 5, "recording must not start when OBS is required and unreachable")
   assert(#mock.msgbox_log > 0, "a dialog should inform the user about the failure")
@@ -230,7 +242,7 @@ end
 
 local function test_countdown_zero_starts_immediately()
   local base = make_countdown_sandbox()
-  local mock = MockReaper.new{resource_path = base}
+  local mock = make_mock(base)
   mock.gfx_keys = {}
   -- Replace global gfx with the mock so the countdown module uses it
   gfx = mock:gfx_api()
@@ -254,7 +266,7 @@ end
 
 local function test_countdown_starts_after_delay()
   local base = make_countdown_sandbox_5()
-  local mock = MockReaper.new{resource_path = base}
+  local mock = make_mock(base)
   gfx = mock:gfx_api()
   load_script(base, mock, "reapobs_start_recording.lua")
   assert(mock.playstate ~= 5, "recording must not start before the countdown finishes")
@@ -279,7 +291,7 @@ end
 
 local function test_countdown_esc_aborts()
   local base = make_countdown_sandbox_5()
-  local mock = MockReaper.new{resource_path = base}
+  local mock = make_mock(base)
   gfx = mock:gfx_api()
   load_script(base, mock, "reapobs_start_recording.lua")
   assert(mock.playstate ~= 5, "recording must not start before the countdown finishes")
@@ -295,7 +307,7 @@ end
 -- ------------------------------------------------------------
 local function test_countdown_setfont_signature()
   local base = make_countdown_sandbox_5()
-  local mock = MockReaper.new{resource_path = base}
+  local mock = make_mock(base)
   gfx = mock:gfx_api()
   load_script(base, mock, "reapobs_start_recording.lua")
   assert(mock.gfx_state and mock.gfx_state.open, "countdown window should open")
@@ -310,7 +322,7 @@ end
 -- ------------------------------------------------------------
 local function test_countdown_presents_frames()
   local base = make_countdown_sandbox_5()
-  local mock = MockReaper.new{resource_path = base}
+  local mock = make_mock(base)
   gfx = mock:gfx_api()
   load_script(base, mock, "reapobs_start_recording.lua")
   mock:run_deferred(3)
@@ -371,7 +383,7 @@ end
 -- ------------------------------------------------------------
 local function test_stale_state_recheck_on_countdown_end()
   local base = make_countdown_sandbox_5()
-  local mock = MockReaper.new{resource_path = base}
+  local mock = make_mock(base)
   gfx = mock:gfx_api()
   load_script(base, mock, "reapobs_start_recording.lua")
   assert(mock.playstate ~= 5, "countdown pending, not recording yet")
@@ -393,7 +405,7 @@ end
 -- ------------------------------------------------------------
 local function test_toggle_recheck_syncs_toolbar()
   local base = make_countdown_sandbox_5()
-  local mock = MockReaper.new{resource_path = base}
+  local mock = make_mock(base)
   gfx = mock:gfx_api()
   load_script(base, mock, "reapobs_toggle_recording.lua")
   assert(mock.toggle_state == 0, "toggle starts inactive")
@@ -407,6 +419,98 @@ local function test_toggle_recheck_syncs_toolbar()
   end
   assert(not issued_record, "toggle must not issue the record command when already recording")
   assert(mock.toggle_state == 1, "toolbar must sync to the actual recording state")
+end
+
+-- ------------------------------------------------------------
+-- PR #13 review: entry actions launch the countdown helper action
+-- ------------------------------------------------------------
+local function test_entry_launches_helper_action()
+  local base = make_countdown_sandbox_5()
+  local mock = make_mock(base)
+  gfx = mock:gfx_api()
+  load_script(base, mock, "reapobs_start_recording.lua")
+  local helper_path = nil
+  for path, _ in pairs(mock.script_ids) do
+    if path:match("reapobs_countdown_action%.lua$") then helper_path = path end
+  end
+  assert(helper_path, "entry script must register the countdown helper action")
+  local launched = false
+  for _, cmd in ipairs(mock.commands) do
+    if mock.script_paths[cmd] == helper_path then launched = true end
+  end
+  assert(launched, "entry script must launch the helper via Main_OnCommand")
+  assert(mock.gfx_state and mock.gfx_state.open, "helper must open the countdown window")
+end
+
+-- ------------------------------------------------------------
+-- PR #13 review: helper never stacks a second countdown window
+-- ------------------------------------------------------------
+local function test_helper_double_launch_guard()
+  local base = make_countdown_sandbox_5()
+  local mock = make_mock(base)
+  gfx = mock:gfx_api()
+  load_script(base, mock, "reapobs_start_recording.lua")
+  assert(mock.gfx_init_count == 1, "first launch opens exactly one window")
+  -- Simulate a second helper instance while the first is still running
+  load_script(base, mock, "reapobs_countdown_action.lua")
+  assert(mock.gfx_init_count == 1, "second helper instance must exit without opening a window")
+end
+
+-- ------------------------------------------------------------
+-- PR #13 review: toggle re-press during the REC display stops
+-- recording (previously hit REAPER's already-running prompt)
+-- ------------------------------------------------------------
+local function test_toggle_repress_during_rec_display_stops()
+  local base = make_countdown_sandbox_5()
+  local mock = make_mock(base)
+  gfx = mock:gfx_api()
+  load_script(base, mock, "reapobs_toggle_recording.lua")
+  assert(mock.gfx_state and mock.gfx_state.open, "countdown window should be open")
+  assert(mock.playstate ~= 5, "not recording during the countdown")
+  -- Countdown finishes: recording starts and the REC indicator shows
+  mock:advance(6)
+  mock:run_deferred(20)
+  assert(mock.playstate == 5, "recording should have started")
+  -- Re-press the toggle shortcut while the REC indicator is still open.
+  -- This reaches the toggle logic only because the entry action exited
+  -- right after launching the helper action.
+  load_script(base, mock, "reapobs_toggle_recording.lua")
+  assert(mock.playstate == 1, "re-press during REC display must stop recording")
+  local issued_stop = false
+  for _, cmd in ipairs(mock.commands) do
+    if cmd == 1016 then issued_stop = true end
+  end
+  assert(issued_stop, "stop command 1016 must be issued")
+  -- The abort request closes the REC window on the next frame
+  mock:run_deferred(5)
+  assert(mock.gfx_quit, "REC window must close after the stop")
+  local flags = mock.ext_state["ReapOBS"] or {}
+  assert(flags.countdown_active == "", "countdown_active flag must be cleared")
+  assert(flags.countdown_abort == "", "countdown_abort flag must be cleared")
+end
+
+-- ------------------------------------------------------------
+-- PR #13 review: toggle re-press during the countdown cancels
+-- the pending start instead of stacking a second window
+-- ------------------------------------------------------------
+local function test_toggle_repress_during_countdown_cancels()
+  local base = make_countdown_sandbox_5()
+  local mock = make_mock(base)
+  gfx = mock:gfx_api()
+  load_script(base, mock, "reapobs_toggle_recording.lua")
+  assert(mock.gfx_state and mock.gfx_state.open, "countdown window should be open")
+  -- Re-press during the countdown: cancel, no second window
+  load_script(base, mock, "reapobs_toggle_recording.lua")
+  assert(mock.gfx_init_count == 1, "re-press must not open a second countdown window")
+  mock:advance(6)
+  mock:run_deferred(20)
+  assert(mock.playstate ~= 5, "cancelled countdown must never start recording")
+  local issued_record = false
+  for _, cmd in ipairs(mock.commands) do
+    if cmd == 1013 then issued_record = true end
+  end
+  assert(not issued_record, "record command must not be issued after a cancel")
+  assert(mock.gfx_quit, "window must close after the cancel")
 end
 
 print("============================================================")
@@ -426,6 +530,10 @@ run_test("PR #13: REC only when recording actually started", test_rec_only_on_su
 run_test("PR #13: REC timer starts after the start callback", test_rec_timer_starts_after_callback)
 run_test("PR #13: stale recording-state recheck when countdown ends", test_stale_state_recheck_on_countdown_end)
 run_test("PR #13: toggle recheck syncs toolbar on abort", test_toggle_recheck_syncs_toolbar)
+run_test("PR #13: entry actions launch the countdown helper action", test_entry_launches_helper_action)
+run_test("PR #13: helper never stacks a second countdown window", test_helper_double_launch_guard)
+run_test("PR #13: toggle re-press during REC display stops recording", test_toggle_repress_during_rec_display_stops)
+run_test("PR #13: toggle re-press during countdown cancels the start", test_toggle_repress_during_countdown_cancels)
 
 print("------------------------------------------------------------")
 print(string.format("Total: %d  Passed: %d  Failed: %d", passed + failed, passed, failed))
