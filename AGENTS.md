@@ -33,3 +33,18 @@ API keys or other secrets in any repository.
 - If asked to open a PR, always open it as draft and tell the owner it is
   waiting for their review. If asked to mark it ready, confirm first:
   "Marking this ready triggers automatic Copilot review — confirm?"
+
+### Ready-PR push discipline (Review new pushes is enabled)
+
+Every push to a **ready** PR triggers a NEW Copilot review and consumes AI
+credits (repo rulesets have `review_on_push=true`). Follow this workflow:
+
+1. **Feature branches and draft PRs:** push freely in small increments — no
+   review is triggered (`review_draft_pull_requests=false`).
+2. **Ready PRs (in review):** WAIT for the Copilot review to finish, collect
+   ALL fixes, and push them as ONE combined batch. Never push fix-by-fix to
+   a ready PR.
+3. **If small incremental changes are unavoidable on a ready PR:** ask the
+   owner to convert the PR back to draft for the work period — pushes in
+   draft trigger no review. Note: the draft-to-ready transition itself
+   triggers a new review, so the round-trip costs one review; use judiciously.
