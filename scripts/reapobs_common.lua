@@ -751,6 +751,7 @@ local function start_synchronized_recording(opts)
     return false
   end
 
+  local obs_started_by_us = false
   local obs_ok, obs_out = obs_cmd("recording start")
   if not obs_ok then
     -- obs-cmd returns non-zero if OBS is already recording – handle gracefully
@@ -767,10 +768,32 @@ local function start_synchronized_recording(opts)
     else
       log("WARNING: Failed to start OBS recording but REQUIRE_OBS is false – starting REAPER anyway.")
     end
+  else
+    obs_started_by_us = true
   end
 
   -- Start REAPER recording (use constant from config)
   reaper.Main_OnCommand(REAPER_ACTION_RECORD, 0)
+
+  -- Verify REAPER actually entered recording: the record action can be
+  -- declined (e.g. no armed tracks or a cancelled prompt). Without this
+  -- recheck we would add a marker, light the toolbar and report success
+  -- while only OBS is recording (review, PR #13).
+  if not is_reaper_recording() then
+    log("WARNING: REAPER did not enter recording – aborting synchronized start.")
+    -- Roll back OBS only if this attempt started it; never stop a
+    -- recording that was already active before us.
+    if obs_started_by_us then
+      local stop_ok, stop_out = obs_cmd("recording stop")
+      if not stop_ok then
+        log("WARNING: Failed to roll back OBS recording. Output: " .. stop_out)
+      else
+        log("OBS recording rolled back.")
+      end
+    end
+    if sync_toolbar then sync_toolbar(0) end
+    return false
+  end
 
   -- Optionally mark the start position
   if config.ADD_MARKER_ON_START then

@@ -34,6 +34,10 @@ local function run()
     return
   end
   common.set_countdown_active(true)
+  -- Clear the coordination flags even if REAPER terminates this instance
+  -- through its running-script controls (review, PR #13). atexit also
+  -- fires on normal exit; clearing the flags is idempotent.
+  reaper.atexit(finish)
 
   -- Capture the initiating project: a project tab switch during the
   -- countdown must not redirect the recording to another project

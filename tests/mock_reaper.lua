@@ -35,6 +35,8 @@ function MockReaper.new(opts)
   self._next_script_id = 40000
   self.script_runner = nil  -- optional fn(path): run a launched ReaScript
   self.current_project = opts.current_project or "project-0"
+  self.decline_record = opts.decline_record or false  -- simulate REAPER declining action 1013
+  self.atexit_fns = {}      -- registered via reaper.atexit
   return self
 end
 
@@ -152,8 +154,10 @@ function MockReaper:api()
     Main_OnCommand = function(cmd, val)
       mock.commands[#mock.commands + 1] = cmd
       if cmd == 1013 then
-        mock.playstate = 5
-        mock.playpos = mock.editcur
+        if not mock.decline_record then
+          mock.playstate = 5
+          mock.playpos = mock.editcur
+        end
       elseif cmd == 1016 then
         mock.playstate = 1
         mock.playpos = 0
@@ -205,6 +209,10 @@ function MockReaper:api()
       if idx == -1 then return mock.current_project end
       return nil
     end,
+    atexit = function(fn)
+      mock.atexit_fns[#mock.atexit_fns + 1] = fn
+      return true
+    end,
     SetToggleCommandState = function(section, cmd, state)
       mock.toggle_state = state
     end,
@@ -236,6 +244,18 @@ function MockReaper:run_deferred(max_steps)
     local fn = table.remove(self.defer_queue, 1)
     fn()
     steps = steps - 1
+  end
+end
+
+-- Simulate REAPER terminating the script instance through its
+-- running-script controls: the defer loop is killed and the
+-- registered atexit callbacks run.
+function MockReaper:run_atexit()
+  self.defer_queue = {}
+  local fns = self.atexit_fns
+  self.atexit_fns = {}
+  for _, fn in ipairs(fns) do
+    fn()
   end
 end
 

@@ -539,6 +539,64 @@ local function test_project_switch_during_countdown_aborts()
   assert(flags.countdown_active == "", "countdown_active flag must be cleared")
 end
 
+-- ------------------------------------------------------------
+-- PR #13 review: if REAPER does not enter recording, the start
+-- must fail (no marker, no REC, toolbar off) and OBS is rolled
+-- back only when this attempt started it
+-- ------------------------------------------------------------
+local function test_record_declined_aborts_and_rolls_back_obs()
+  local base = make_countdown_sandbox_5()
+  -- obs-cmd stub that logs its arguments so the rollback can be asserted
+  make_stub_bin(base .. "/bin", "obs-cmd",
+    "#!/bin/sh\necho \"$@\" >> '" .. base .. "/obs-cmd.log'\nexit 0\n")
+  local mock = make_mock(base)
+  mock.decline_record = true  -- REAPER declines the record action
+  gfx = mock:gfx_api()
+  load_script(base, mock, "reapobs_toggle_recording.lua")
+  mock:advance(6)
+  mock:run_deferred(20)
+  assert(mock.playstate ~= 5, "recording must not be reported as started")
+  local issued_record = false
+  for _, cmd in ipairs(mock.commands) do
+    if cmd == 1013 then issued_record = true end
+  end
+  assert(issued_record, "the record command should have been attempted")
+  for _, m in ipairs(mock.markers) do
+    assert(not (m.name and m.name:sub(1, #"REC START") == "REC START"),
+      "no REC START marker may be added when REAPER did not enter recording")
+  end
+  assert(mock.toggle_state == 0, "toolbar must not light up when recording did not start")
+  assert(mock.gfx_quit, "countdown window must close when the start fails")
+  local log_file = assert(io.open(base .. "/obs-cmd.log", "r"))
+  local log_content = log_file:read("*a")
+  log_file:close()
+  assert(log_content:find("recording start", 1, true), "OBS start should have been attempted")
+  assert(log_content:find("recording stop", 1, true),
+    "OBS must be rolled back when this attempt started it")
+end
+
+-- ------------------------------------------------------------
+-- PR #13 review: terminating the helper instance must clear the
+-- coordination flags (reaper.atexit) so new starts keep working
+-- ------------------------------------------------------------
+local function test_helper_termination_clears_flags()
+  local base = make_countdown_sandbox_5()
+  local mock = make_mock(base)
+  gfx = mock:gfx_api()
+  load_script(base, mock, "reapobs_toggle_recording.lua")
+  assert(mock.gfx_state and mock.gfx_state.open, "countdown window should be open")
+  local flags = mock.ext_state["ReapOBS"] or {}
+  assert(flags.countdown_active == "1", "countdown_active must be set while the window is open")
+  -- Simulate REAPER terminating the helper via its running-script controls
+  mock:run_atexit()
+  flags = mock.ext_state["ReapOBS"] or {}
+  assert(flags.countdown_active == "", "atexit must clear countdown_active on termination")
+  assert(flags.countdown_abort == "", "atexit must clear countdown_abort on termination")
+  -- A new countdown must be launchable afterwards
+  load_script(base, mock, "reapobs_start_recording.lua")
+  assert(mock.gfx_init_count == 2, "a new countdown must be launchable after termination")
+end
+
 print("============================================================")
 print("ReapOBS bug regression tests")
 print("============================================================")
@@ -561,6 +619,8 @@ run_test("PR #13: helper never stacks a second countdown window", test_helper_do
 run_test("PR #13: toggle re-press during REC display stops recording", test_toggle_repress_during_rec_display_stops)
 run_test("PR #13: toggle re-press during countdown cancels the start", test_toggle_repress_during_countdown_cancels)
 run_test("PR #13: project switch during countdown aborts the start", test_project_switch_during_countdown_aborts)
+run_test("PR #13: declined record aborts and rolls back OBS", test_record_declined_aborts_and_rolls_back_obs)
+run_test("PR #13: helper termination clears coordination flags", test_helper_termination_clears_flags)
 
 print("------------------------------------------------------------")
 print(string.format("Total: %d  Passed: %d  Failed: %d", passed + failed, passed, failed))

@@ -81,6 +81,18 @@ else
 fi
 
 # ------------------------------------------------------------
+# 4. Run the installer test suite
+# (review, PR #13: the runner must not report "All checks passed"
+# while the installer prerequisite/deployment checks fail)
+# ------------------------------------------------------------
+if bash tests/test_installer.sh; then
+  pass "Installer test suite passed"
+else
+  fail "Installer test suite FAILED"
+  FAILED=1
+fi
+
+# ------------------------------------------------------------
 # Summary
 # ------------------------------------------------------------
 echo "------------------------------------------------------------"
