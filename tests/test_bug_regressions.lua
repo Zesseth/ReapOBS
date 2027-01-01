@@ -513,6 +513,32 @@ local function test_toggle_repress_during_countdown_cancels()
   assert(mock.gfx_quit, "window must close after the cancel")
 end
 
+-- ------------------------------------------------------------
+-- PR #13 review: a project tab switch during the countdown must
+-- abort the start instead of recording the newly active project
+-- ------------------------------------------------------------
+local function test_project_switch_during_countdown_aborts()
+  local base = make_countdown_sandbox_5()
+  local mock = make_mock(base)
+  gfx = mock:gfx_api()
+  load_script(base, mock, "reapobs_toggle_recording.lua")
+  assert(mock.gfx_state and mock.gfx_state.open, "countdown window should be open")
+  -- User switches to another project tab during the countdown
+  mock.current_project = "project-1"
+  mock:advance(6)
+  mock:run_deferred(20)
+  assert(mock.playstate ~= 5, "recording must not start in the newly active project")
+  local issued_record = false
+  for _, cmd in ipairs(mock.commands) do
+    if cmd == 1013 then issued_record = true end
+  end
+  assert(not issued_record, "record command must not be issued after a project switch")
+  assert(mock.gfx_quit, "countdown window must close when the project changed")
+  assert(mock.toggle_state == 0, "toolbar must sync to the current (non-recording) state")
+  local flags = mock.ext_state["ReapOBS"] or {}
+  assert(flags.countdown_active == "", "countdown_active flag must be cleared")
+end
+
 print("============================================================")
 print("ReapOBS bug regression tests")
 print("============================================================")
@@ -534,6 +560,7 @@ run_test("PR #13: entry actions launch the countdown helper action", test_entry_
 run_test("PR #13: helper never stacks a second countdown window", test_helper_double_launch_guard)
 run_test("PR #13: toggle re-press during REC display stops recording", test_toggle_repress_during_rec_display_stops)
 run_test("PR #13: toggle re-press during countdown cancels the start", test_toggle_repress_during_countdown_cancels)
+run_test("PR #13: project switch during countdown aborts the start", test_project_switch_during_countdown_aborts)
 
 print("------------------------------------------------------------")
 print(string.format("Total: %d  Passed: %d  Failed: %d", passed + failed, passed, failed))

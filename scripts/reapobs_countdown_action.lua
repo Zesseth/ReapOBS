@@ -35,6 +35,12 @@ local function run()
   end
   common.set_countdown_active(true)
 
+  -- Capture the initiating project: a project tab switch during the
+  -- countdown must not redirect the recording to another project
+  -- (review, PR #13). The main chunk runs synchronously, so this is
+  -- the project that was active when the user pressed the shortcut.
+  local init_project = reaper.EnumProjects(-1, 0)
+
   -- Guard: obs-cmd binary must exist and be executable
   local cmd_ok, cmd_err = common.check_obs_cmd_exists()
   if not cmd_ok then
@@ -80,7 +86,10 @@ local function run()
   end
 
   local function on_start()
-    return common.start_synchronized_recording{ sync_toolbar = common.sync_toggle_toolbar }
+    return common.start_synchronized_recording{
+      sync_toolbar = common.sync_toggle_toolbar,
+      project = init_project,
+    }
   end
 
   -- No countdown configured: start immediately (no window, no defer)

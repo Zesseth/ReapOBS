@@ -34,6 +34,7 @@ function MockReaper.new(opts)
   self.script_paths = {}    -- { [cmd_id] = path }
   self._next_script_id = 40000
   self.script_runner = nil  -- optional fn(path): run a launched ReaScript
+  self.current_project = opts.current_project or "project-0"
   return self
 end
 
@@ -197,6 +198,12 @@ function MockReaper:api()
     GetExtState = function(section, key)
       local s = mock.ext_state[section]
       return (s and s[key]) or ""
+    end,
+    EnumProjects = function(idx, bufSize)
+      -- idx == -1: the current project (a ReaProject pointer in real
+      -- REAPER; a token string here, compared with ~= / ==)
+      if idx == -1 then return mock.current_project end
+      return nil
     end,
     SetToggleCommandState = function(section, cmd, state)
       mock.toggle_state = state

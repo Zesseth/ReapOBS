@@ -721,12 +721,25 @@ end
 -- Helper: the synchronized start (OBS + REAPER + marker).
 -- Shared by the countdown helper action (countdown and immediate
 -- paths). opts.sync_toolbar, when given, is called with 1 once
--- recording is (or already was) active.
+-- recording is (or already was) active. opts.project, when given,
+-- must match the currently active project or the start is aborted.
 -- Returns true when recording started, false otherwise.
 -- ------------------------------------------------------------
 local function start_synchronized_recording(opts)
   opts = opts or {}
   local sync_toolbar = opts.sync_toolbar
+
+  -- Guard: the recording must start in the project that initiated the
+  -- start. Switching project tabs during the countdown would otherwise
+  -- record the newly active project and drop the start marker there
+  -- (review, PR #13). Abort before starting either recorder.
+  if opts.project then
+    if reaper.EnumProjects(-1, 0) ~= opts.project then
+      log("WARNING: Active project changed during the countdown – aborting synchronized start.")
+      if sync_toolbar then sync_toolbar(is_reaper_recording() and 1 or 0) end
+      return false
+    end
+  end
 
   -- Recheck the recording state: guards in the entry actions ran
   -- before the deferred countdown and may be stale. Issuing the
