@@ -12,36 +12,45 @@ permissions:
 
 jobs:
   unit-tests:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - name: Install Lua 5.3
+      - name: Install Lua 5.3 and 5.4
         run: |
           sudo apt-get update
-          sudo apt-get install -y lua5.3
+          sudo apt-get install -y lua5.3 lua5.4
 
       # Standalone Lua, no REAPER/OBS needed: the tests build their own
       # sandbox with a mock REAPER API and stub obs-cmd/ffmpeg binaries.
-      # See TESTING.md.
-      - name: Bug regression tests
+      # REAPER 6 embeds Lua 5.3; REAPER 7+ embeds Lua 5.4. See TESTING.md.
+      # Keep both runs in this job so the required "unit-tests" check name
+      # does not change to matrix-specific names.
+      - name: Bug regression tests (Lua 5.3)
         run: lua5.3 tests/test_bug_regressions.lua
 
-  static-checks:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
+      - name: Bug regression tests (Lua 5.4)
+        run: lua5.4 tests/test_bug_regressions.lua
 
-      - name: Install Lua 5.3
+  static-checks:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Lua 5.3 and 5.4
         run: |
           sudo apt-get update
-          sudo apt-get install -y lua5.3
+          sudo apt-get install -y lua5.3 lua5.4
 
       - name: Lua syntax check (scripts and tests)
         run: |
           for f in scripts/*.lua tests/*.lua; do
             luac5.3 -p "$f"
+            luac5.4 -p "$f"
           done
 
       - name: Installer shell syntax check
         run: bash -n install.sh
+
+      - name: Installer tests
+        run: bash tests/test_installer.sh

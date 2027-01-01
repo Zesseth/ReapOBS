@@ -3,7 +3,7 @@
 -- Regression tests for GitHub issues #10 and #11, plus a
 -- smoke test of the full start/stop/auto-import chain using
 -- the mock REAPER API and stub binaries.
--- Run standalone: lua5.3 tests/test_bug_regressions.lua
+-- Run standalone: lua5.4 tests/test_bug_regressions.lua (or lua5.3)
 -- License: GNU GPL v2.0
 -- ============================================================
 
