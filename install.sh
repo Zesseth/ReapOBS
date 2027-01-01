@@ -223,6 +223,8 @@ fi
 # List of all Lua scripts to install
 SCRIPTS=(
   reapobs_config.lua
+  reapobs_countdown.lua
+  reapobs_countdown_action.lua
   reapobs_common.lua
   reapobs_start_recording.lua
   reapobs_stop_recording.lua
@@ -314,6 +316,9 @@ echo "   Open REAPER → Actions → Show Action List"
 echo "   Click 'New action...' → 'Load ReaScript...'"
 echo "   Navigate to: $REAPER_SCRIPTS_DIR"
 echo "   Load all the .lua scripts (reapobs_toggle_recording.lua recommended)"
+echo "   Note: reapobs_countdown_action.lua is an internal helper that the"
+echo "   start/toggle scripts register and launch automatically on first use —"
+echo "   do not assign a keyboard shortcut to it."
 echo ""
 echo "4. Assign a keyboard shortcut (recommended):"
 echo "   In the Action List, select 'reapobs_toggle_recording'"

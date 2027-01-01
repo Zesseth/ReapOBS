@@ -13,14 +13,16 @@ local log = common.log
 local obs_cmd = common.obs_cmd
 local is_reaper_recording = common.is_reaper_recording
 local check_obs_cmd_exists = common.check_obs_cmd_exists
-local check_obs_output_dir = common.check_obs_output_dir
-local add_marker = common.add_marker
 local add_marker_at = common.add_marker_at
 local config = common.config
 local auto_import_latest_video = common.auto_import_latest_video
 
 -- get_action_context() must be called before any other REAPER API calls
 local _, _, SECTION_ID, CMD_ID = reaper.get_action_context()
+
+-- Remember this action's context so the countdown helper action can
+-- sync the toolbar toggle state when recording starts or aborts there
+common.remember_toggle_action_context(SECTION_ID, CMD_ID)
 
 -- =================== USER CONFIGURATION ====================
 -- Configuration is now centralized in reapobs_config.lua
@@ -33,84 +35,6 @@ local _, _, SECTION_ID, CMD_ID = reaper.get_action_context()
 local function update_toggle_state(state)
   reaper.SetToggleCommandState(SECTION_ID, CMD_ID, state)
   reaper.RefreshToolbar2(SECTION_ID, CMD_ID)
-end
-
--- ------------------------------------------------------------
--- Start logic
--- ------------------------------------------------------------
-local function start_recording()
-  log("ReapOBS: Starting synchronized recording...")
-
-  if is_reaper_recording() then
-    log("WARNING: REAPER is already recording. Nothing to do.")
-    return
-  end
-
-  local cmd_ok, cmd_err = check_obs_cmd_exists()
-  if not cmd_ok then
-    reaper.ShowMessageBox(cmd_err, "ReapOBS: obs-cmd Problem", 0)
-    return
-  end
-
-  if config.AUTO_IMPORT_VIDEO then
-    local out_ok, out_err = check_obs_output_dir()
-    if not out_ok then
-      reaper.ShowMessageBox(
-        "Auto-import is enabled, but OBS output directory is not accessible:\n\n" ..
-        config.OBS_OUTPUT_DIR .. "\n\n" ..
-        "Recording was not started. Fix OBS_OUTPUT_DIR or disable AUTO_IMPORT_VIDEO.\n\n" ..
-        out_err,
-        "ReapOBS: Auto-Import Error",
-        0
-      )
-      return
-    end
-  end
-
-  local conn_ok, conn_out = obs_cmd("info")
-  if not conn_ok then
-    if config.REQUIRE_OBS then
-      reaper.ShowMessageBox(
-        "Could not connect to OBS Studio.\n\n" ..
-        "Make sure OBS is running and the WebSocket server is enabled:\n" ..
-        "OBS → Tools → WebSocket Server Settings → Enable\n\n" ..
-        "WebSocket URL: " .. config.OBS_WEBSOCKET_URL .. "\n\n" ..
-        "obs-cmd output:\n" .. conn_out,
-        "ReapOBS: OBS Connection Failed",
-        0
-      )
-      return
-    else
-      log("WARNING: OBS connection failed but REQUIRE_OBS is false – continuing anyway.")
-    end
-  end
-
-  local obs_ok, obs_out = obs_cmd("recording start")
-  if not obs_ok then
-    if obs_out:lower():find("already") then
-      log("OBS is already recording – treating as success.")
-    elseif config.REQUIRE_OBS then
-      reaper.ShowMessageBox(
-        "Failed to start OBS recording.\n\n" ..
-        "obs-cmd output:\n" .. obs_out,
-        "ReapOBS: OBS Start Failed",
-        0
-      )
-      return
-    else
-      log("WARNING: Failed to start OBS recording but REQUIRE_OBS is false – starting REAPER anyway.")
-    end
-  end
-
-  -- Start REAPER recording (use constant from config)
-  reaper.Main_OnCommand(config.REAPER_ACTION_RECORD, 0)
-
-  if config.ADD_MARKER_ON_START then
-    add_marker(config.MARKER_PREFIX)
-  end
-
-  update_toggle_state(1)
-  log("ReapOBS: Recording started successfully.")
 end
 
 -- ------------------------------------------------------------
@@ -183,9 +107,26 @@ end
 -- ------------------------------------------------------------
 local function toggle_recording()
   if is_reaper_recording() then
+    -- Close the countdown/REC window first if it is still open
+    common.request_countdown_abort()
     stop_recording()
+  elseif common.countdown_active() then
+    -- Re-press during the countdown cancels the pending start.
+    -- This reaches the toggle logic because the entry action exited
+    -- right after launching the helper action (review, PR #13).
+    common.request_countdown_abort()
+    log("ReapOBS: Countdown cancelled by user.")
+    update_toggle_state(0)
   else
-    start_recording()
+    log("ReapOBS: Starting synchronized recording...")
+
+    -- The pre-checks, countdown window and the actual start live in
+    -- a separate helper action so this entry action exits immediately
+    -- and stays re-triggerable while the window is open (review, PR #13).
+    local ok, err = common.launch_countdown_action()
+    if not ok then
+      reaper.ShowMessageBox(err, "ReapOBS: Countdown Error", 0)
+    end
   end
 end
 

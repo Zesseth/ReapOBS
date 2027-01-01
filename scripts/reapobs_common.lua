@@ -616,6 +616,196 @@ local function auto_import_latest_video()
 end
 
 -- ============================================================
+-- Countdown helper-action coordination
+-- ============================================================
+-- The countdown window and the synchronized start live in a separate
+-- helper action (reapobs_countdown_action.lua) so the start/toggle
+-- entry actions can exit immediately and stay re-triggerable while
+-- the window is open (review, PR #13). The script instances
+-- coordinate through session ext state (persist=false: the flags
+-- are cleared when REAPER exits, so a restart always recovers from
+-- any stuck state).
+
+local EXT_SECTION = "ReapOBS"
+local COUNTDOWN_HELPER_SCRIPT = "reapobs_countdown_action.lua"
+
+-- ------------------------------------------------------------
+-- Helper: is a countdown window currently open?
+-- ------------------------------------------------------------
+local function countdown_active()
+  return reaper.GetExtState(EXT_SECTION, "countdown_active") == "1"
+end
+
+-- ------------------------------------------------------------
+-- Helper: has another instance asked the countdown to close?
+-- ------------------------------------------------------------
+local function countdown_abort_requested()
+  return reaper.GetExtState(EXT_SECTION, "countdown_abort") == "1"
+end
+
+-- ------------------------------------------------------------
+-- Helper: ask the running countdown (if any) to close.
+-- Used when the toggle action is re-pressed while the countdown
+-- or the REC indicator is still visible.
+-- ------------------------------------------------------------
+local function request_countdown_abort()
+  if countdown_active() then
+    reaper.SetExtState(EXT_SECTION, "countdown_abort", "1", false)
+  end
+end
+
+-- ------------------------------------------------------------
+-- Helper: mark the countdown window open/closed (helper action)
+-- ------------------------------------------------------------
+local function set_countdown_active(active)
+  reaper.SetExtState(EXT_SECTION, "countdown_active", active and "1" or "", false)
+end
+
+-- ------------------------------------------------------------
+-- Helper: clear all countdown coordination flags (helper exit)
+-- ------------------------------------------------------------
+local function clear_countdown_flags()
+  reaper.SetExtState(EXT_SECTION, "countdown_active", "", false)
+  reaper.SetExtState(EXT_SECTION, "countdown_abort", "", false)
+end
+
+-- ------------------------------------------------------------
+-- Helper: remember the toggle action's context so the helper
+-- action can sync its toolbar toggle state
+-- ------------------------------------------------------------
+local function remember_toggle_action_context(section_id, cmd_id)
+  reaper.SetExtState(EXT_SECTION, "toggle_section_id", tostring(section_id), false)
+  reaper.SetExtState(EXT_SECTION, "toggle_cmd_id", tostring(cmd_id), false)
+end
+
+-- ------------------------------------------------------------
+-- Helper: sync the toggle action's toolbar state (helper action).
+-- No-op if the toggle action has not run yet this session.
+-- ------------------------------------------------------------
+local function sync_toggle_toolbar(state)
+  local section_id = tonumber(reaper.GetExtState(EXT_SECTION, "toggle_section_id"))
+  local cmd_id = tonumber(reaper.GetExtState(EXT_SECTION, "toggle_cmd_id"))
+  if section_id and cmd_id then
+    reaper.SetToggleCommandState(section_id, cmd_id, state)
+    reaper.RefreshToolbar2(section_id, cmd_id)
+  end
+end
+
+-- ------------------------------------------------------------
+-- Helper: launch the countdown helper action.
+-- Registers the helper in the action list when needed (the command
+-- ID is derived from the script path, so re-registering the same
+-- path returns the same ID) and runs it. The helper owns the
+-- countdown window and the actual start; the caller exits
+-- immediately afterwards.
+-- Returns true, or false + an error message.
+-- ------------------------------------------------------------
+local function launch_countdown_action()
+  -- Clear a stale abort request before launching
+  reaper.SetExtState(EXT_SECTION, "countdown_abort", "", false)
+
+  local path = reaper.GetResourcePath() .. "/Scripts/ReapOBS/" .. COUNTDOWN_HELPER_SCRIPT
+  local cmd_id = reaper.AddRemoveReaScript(true, 0, path, true)
+  if type(cmd_id) ~= "number" or cmd_id <= 0 then
+    return false, "Could not register the ReapOBS countdown helper action.\n\n" ..
+      "Load " .. COUNTDOWN_HELPER_SCRIPT .. " manually via:\n" ..
+      "Actions → New action… → Load ReaScript…\n\n" ..
+      "Path: " .. path
+  end
+
+  reaper.Main_OnCommand(cmd_id, 0)
+  return true, nil
+end
+
+-- ------------------------------------------------------------
+-- Helper: the synchronized start (OBS + REAPER + marker).
+-- Shared by the countdown helper action (countdown and immediate
+-- paths). opts.sync_toolbar, when given, is called with 1 once
+-- recording is (or already was) active. opts.project, when given,
+-- must match the currently active project or the start is aborted.
+-- Returns true when recording started, false otherwise.
+-- ------------------------------------------------------------
+local function start_synchronized_recording(opts)
+  opts = opts or {}
+  local sync_toolbar = opts.sync_toolbar
+
+  -- Guard: the recording must start in the project that initiated the
+  -- start. Switching project tabs during the countdown would otherwise
+  -- record the newly active project and drop the start marker there
+  -- (review, PR #13). Abort before starting either recorder.
+  if opts.project then
+    if reaper.EnumProjects(-1, 0) ~= opts.project then
+      log("WARNING: Active project changed during the countdown – aborting synchronized start.")
+      if sync_toolbar then sync_toolbar(is_reaper_recording() and 1 or 0) end
+      return false
+    end
+  end
+
+  -- Recheck the recording state: guards in the entry actions ran
+  -- before the deferred countdown and may be stale. Issuing the
+  -- record command while REAPER is already recording would toggle
+  -- recording OFF (review, PR #13).
+  if is_reaper_recording() then
+    log("WARNING: REAPER is already recording (started during the countdown?) – aborting synchronized start.")
+    if sync_toolbar then sync_toolbar(1) end
+    return false
+  end
+
+  local obs_started_by_us = false
+  local obs_ok, obs_out = obs_cmd("recording start")
+  if not obs_ok then
+    -- obs-cmd returns non-zero if OBS is already recording – handle gracefully
+    if obs_out:lower():find("already") then
+      log("OBS is already recording – treating as success.")
+    elseif config.REQUIRE_OBS then
+      reaper.ShowMessageBox(
+        "Failed to start OBS recording.\n\n" ..
+        "obs-cmd output:\n" .. obs_out,
+        "ReapOBS: OBS Start Failed",
+        0
+      )
+      return false
+    else
+      log("WARNING: Failed to start OBS recording but REQUIRE_OBS is false – starting REAPER anyway.")
+    end
+  else
+    obs_started_by_us = true
+  end
+
+  -- Start REAPER recording (use constant from config)
+  reaper.Main_OnCommand(REAPER_ACTION_RECORD, 0)
+
+  -- Verify REAPER actually entered recording: the record action can be
+  -- declined (e.g. no armed tracks or a cancelled prompt). Without this
+  -- recheck we would add a marker, light the toolbar and report success
+  -- while only OBS is recording (review, PR #13).
+  if not is_reaper_recording() then
+    log("WARNING: REAPER did not enter recording – aborting synchronized start.")
+    -- Roll back OBS only if this attempt started it; never stop a
+    -- recording that was already active before us.
+    if obs_started_by_us then
+      local stop_ok, stop_out = obs_cmd("recording stop")
+      if not stop_ok then
+        log("WARNING: Failed to roll back OBS recording. Output: " .. stop_out)
+      else
+        log("OBS recording rolled back.")
+      end
+    end
+    if sync_toolbar then sync_toolbar(0) end
+    return false
+  end
+
+  -- Optionally mark the start position
+  if config.ADD_MARKER_ON_START then
+    add_marker(config.MARKER_PREFIX)
+  end
+
+  if sync_toolbar then sync_toolbar(1) end
+  log("ReapOBS: Recording started successfully.")
+  return true
+end
+
+-- ============================================================
 -- Public API
 -- ============================================================
 
@@ -644,6 +834,17 @@ return {
   insert_child_in_folder = insert_child_in_folder,
   import_video_to_track = import_video_to_track,
   auto_import_latest_video = auto_import_latest_video,
+
+  -- Countdown helper-action coordination
+  countdown_active = countdown_active,
+  countdown_abort_requested = countdown_abort_requested,
+  request_countdown_abort = request_countdown_abort,
+  set_countdown_active = set_countdown_active,
+  clear_countdown_flags = clear_countdown_flags,
+  remember_toggle_action_context = remember_toggle_action_context,
+  sync_toggle_toolbar = sync_toggle_toolbar,
+  launch_countdown_action = launch_countdown_action,
+  start_synchronized_recording = start_synchronized_recording,
   
   -- Constants
   REAPER_ACTION_RECORD = REAPER_ACTION_RECORD,
